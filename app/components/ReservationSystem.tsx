@@ -67,8 +67,6 @@ export default function ReservationSystem() {
     けいた: "keita225",
     たいしゅう: "h0817",
     とうや: "toya03",
-    だいき: "d1019",
-    たいしゅうパパ: "dai3880",
   };
 
   const handleLogin = () => {
@@ -87,7 +85,7 @@ export default function ReservationSystem() {
   };
 
   /* ================= 予約 ================= */
-  const cars = ["BMW 320i ツーリング (E91)", "TOYOTA ランドクルーザー300"];
+  const cars = ["HONDA オデッセイ RC1","BMW 320i ツーリング (E91)"];
   const [selectedCar, setSelectedCar] = useState(cars[0]);
 
   const [dateRange, setDateRange] = useState<any>({});
