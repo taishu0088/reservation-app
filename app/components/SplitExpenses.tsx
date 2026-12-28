@@ -71,7 +71,7 @@ type FormState = {
 };
 
 const inputClass =
-  "w-full min-h-12 rounded-xl border border-gray-300 bg-white px-3 text-base text-black focus:outline-none focus:ring-2 focus:ring-black";
+  "block w-full min-w-0 max-w-full min-h-12 rounded-xl border border-gray-300 bg-white px-3 text-base text-black focus:outline-none focus:ring-2 focus:ring-black";
 const labelClass = "mb-1 block text-xs font-bold text-gray-500";
 
 export default function SplitExpenses({
@@ -338,7 +338,7 @@ export default function SplitExpenses({
 
   return (
     <div className="grid gap-3">
-      {notice && (
+      {notice && !formOpen && (
         <p className="rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2.5 text-sm font-bold text-black">
           {notice}
         </p>
@@ -529,6 +529,11 @@ export default function SplitExpenses({
                 </span>
               )}
             </p>
+            {notice && (
+              <p className="rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2.5 text-sm font-bold text-black">
+                {notice}
+              </p>
+            )}
             <button
               type="button"
               disabled={busy}

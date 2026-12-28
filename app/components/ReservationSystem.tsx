@@ -86,7 +86,7 @@ const formatDuration = (start: Date, end: Date) => {
 const clockString = (date: Date) => formatTime(date);
 
 const inputClass =
-  "w-full min-h-12 rounded-xl border border-gray-300 bg-white px-3 text-base text-black focus:outline-none focus:ring-2 focus:ring-black";
+  "block w-full min-w-0 max-w-full min-h-12 rounded-xl border border-gray-300 bg-white px-3 text-base text-black focus:outline-none focus:ring-2 focus:ring-black";
 const labelClass = "mb-1 block text-xs font-bold text-gray-500";
 const cardClass = "rounded-2xl border border-gray-200 bg-white p-4";
 
@@ -578,7 +578,8 @@ export default function ReservationSystem() {
           <form onSubmit={handleLogin} className={cardClass}>
             <h2 className="font-black">ログイン</h2>
             <div className="mt-3 grid gap-3">
-              <div>
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-2">
+              <div className="min-w-0">
                 <label htmlFor="login-user" className={labelClass}>
                   ユーザー
                 </label>
@@ -596,7 +597,7 @@ export default function ReservationSystem() {
                   ))}
                 </select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label htmlFor="login-password" className={labelClass}>
                   パスワード
                 </label>
@@ -621,6 +622,7 @@ export default function ReservationSystem() {
                     {showPassword ? "非表示" : "表示"}
                   </button>
                 </div>
+              </div>
               </div>
               {loginError && (
                 <p className="text-sm font-bold text-red-700">{loginError}</p>
