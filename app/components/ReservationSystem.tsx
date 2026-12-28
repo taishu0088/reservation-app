@@ -270,7 +270,7 @@ export default function ReservationSystem() {
       return `${active.user}が${formatTime(active.end)}まで利用中です`;
     }
     if (next) {
-      return `今空いてます（次の予約：${next.user} ${formatDateTime(next.start)}〜）`;
+      return `今空いてます・次は${next.user} ${formatDateTime(next.start)}〜`;
     }
     return "今空いてます";
   }, [filteredReservations, now]);
@@ -746,7 +746,9 @@ export default function ReservationSystem() {
                     </option>
                   ))}
                 </select>
-                <p className="mt-2 text-sm font-bold">{carStatusLine}</p>
+                <p className="mt-2 whitespace-nowrap text-[13px] font-bold">
+                  {carStatusLine}
+                </p>
               </div>
 
               <p className="mt-4 text-center text-sm text-gray-600">
@@ -1012,10 +1014,15 @@ export default function ReservationSystem() {
                         className="flex items-center justify-between gap-3 border-b border-gray-200 py-3"
                       >
                         <div className="min-w-0 text-sm leading-relaxed">
-                          <p>
-                            <b>{formatDate(r.start)}</b> {r.car}
+                          <p className="[word-break:keep-all]">
+                            <b className="whitespace-nowrap">
+                              {formatDate(r.start)}
+                            </b>{" "}
+                            {r.car}
                             {historyFilter === "all" && (
-                              <span className="text-gray-500">・{r.user}</span>
+                              <span className="whitespace-nowrap text-gray-500">
+                                ・{r.user}
+                              </span>
                             )}
                           </p>
                           <p className="text-gray-500">
