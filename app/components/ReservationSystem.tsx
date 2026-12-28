@@ -195,16 +195,11 @@ export default function ReservationSystem() {
       // 無視
     }
     void fetchReservations();
-    apiFetch("/api/session")
-      .then((data) => {
-        if (data.user) {
-          setCurrentUser(data.user);
-          setIsLoggedIn(true);
-        }
-      })
-      .catch(() => {
-        // 未ログインのまま
-      });
+    // リロード・再表示のたびに再ログインが必要（ユーザーの希望）。
+    // 前回のセッションCookieが残っていても、開いた時点で消して未ログインから始める。
+    apiFetch("/api/session", { method: "DELETE" }).catch(() => {
+      // 未ログインのまま
+    });
 
     const tick = setInterval(() => setNow(new Date()), 30_000);
     const refresh = setInterval(() => void fetchReservations(true), 60_000);

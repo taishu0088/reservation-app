@@ -7,7 +7,9 @@ import type { NextRequest } from "next/server";
  */
 
 export const SESSION_COOKIE_NAME = "reservation_session";
-const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30日
+// ログインはその画面を開いている間だけ有効。リロード・再表示で再ログインが必要
+// （クライアントが開いた時点でセッションを消す）。トークン自体の上限は12時間。
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 12; // 12時間
 
 function getSessionSecret(): string | null {
   return (
@@ -115,7 +117,7 @@ export const sessionCookieOptions = {
   secure: true,
   sameSite: "lax" as const,
   path: "/",
-  maxAge: SESSION_MAX_AGE_SECONDS,
+  // maxAgeなし＝ブラウザを閉じると消えるセッションCookie
 };
 
 /* ---------- 簡易レート制限（ログイン失敗） ---------- */
