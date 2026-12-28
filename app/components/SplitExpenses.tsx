@@ -740,24 +740,27 @@ export default function SplitExpenses({
         )}
       </section>
 
-      <button
-        type="button"
-        disabled={busy || selectedExpenses.length === 0 || !isLoggedIn}
-        onClick={() => requestSettle(selectedExpenses)}
-        className="min-h-[52px] rounded-xl bg-yellow-400 px-3 text-base font-black text-black disabled:opacity-40"
-      >
-        選択した{selectedExpenses.length}件（合計{yen(selectedTotal)}
-        ）を精算済みにする
-      </button>
-      <button
-        type="button"
-        disabled={busy || unsettled.length === 0 || !isLoggedIn}
-        onClick={() => requestSettle(unsettled)}
-        className="min-h-[52px] rounded-xl bg-black px-3 text-base font-black text-white disabled:opacity-40"
-      >
-        全部精算する（{unsettled.length}件・合計{yen(unsettledTotal)}）
-      </button>
-      {!isLoggedIn && (
+      {view === "unsettled" && (
+        <>
+          <button
+            type="button"
+            disabled={busy || selectedExpenses.length === 0 || !isLoggedIn}
+            onClick={() => requestSettle(selectedExpenses)}
+            className="min-h-[52px] whitespace-nowrap rounded-xl bg-yellow-400 px-3 text-[15px] font-black text-black disabled:opacity-40"
+          >
+            選択した{selectedExpenses.length}件・{yen(selectedTotal)}を精算
+          </button>
+          <button
+            type="button"
+            disabled={busy || unsettled.length === 0 || !isLoggedIn}
+            onClick={() => requestSettle(unsettled)}
+            className="min-h-[52px] whitespace-nowrap rounded-xl bg-black px-3 text-[15px] font-black text-white disabled:opacity-40"
+          >
+            全部精算する（{unsettled.length}件・{yen(unsettledTotal)}）
+          </button>
+        </>
+      )}
+      {!isLoggedIn && view === "unsettled" && (
         <p className="text-center text-xs text-gray-500">
           追加と閲覧はログインなしでできます。編集・削除・精算はログインが必要です
         </p>
