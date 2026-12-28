@@ -786,7 +786,7 @@ export default function ReservationSystem() {
                 />
               </div>
 
-              <div className="mt-2 grid grid-cols-2 gap-2">
+              <div className="mt-2 grid grid-cols-2 gap-2 [&>*]:min-w-0">
                 <div>
                   <label htmlFor="borrow-time" className={labelClass}>
                     借りる時刻
@@ -797,7 +797,7 @@ export default function ReservationSystem() {
                     step={900}
                     value={borrowTime}
                     onChange={(e) => setBorrowTime(e.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} appearance-none`}
                   />
                 </div>
                 <div>
@@ -810,7 +810,7 @@ export default function ReservationSystem() {
                     step={900}
                     value={returnTime}
                     onChange={(e) => setReturnTime(e.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} appearance-none`}
                   />
                 </div>
               </div>

@@ -420,7 +420,7 @@ export default function SplitExpenses({
             </button>
           </div>
 
-          <div className="mt-3 grid gap-3">
+          <div className="mt-3 grid min-w-0 gap-3 [&>*]:min-w-0">
             <div>
               <label htmlFor="split-payer" className={labelClass}>
                 払った人
@@ -490,7 +490,7 @@ export default function SplitExpenses({
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, expenseDate: e.target.value }))
                 }
-                className={inputClass}
+                className={`${inputClass} appearance-none`}
               />
             </div>
             <div>
