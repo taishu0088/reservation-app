@@ -1,5 +1,4 @@
 "use client";
-import { supabase } from "@/lib/supabase";
 import React, { useEffect, useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,75 +25,106 @@ type Reservation = {
 
 const overlaps = (aStart: Date, aEnd: Date, bStart: Date, bEnd: Date) =>
   aStart < bEnd && aEnd > bStart;
-type ReservationStatus = "upcoming" | "active" | "finished" | "expired";
-
-const getReservationStatus = (r: Reservation, now: Date): ReservationStatus => {
-  const endPlus2h = new Date(r.end);
-  endPlus2h.setHours(endPlus2h.getHours() + 2);
-
-  if (now < r.start) return "upcoming";        // 予約前
-  if (now >= r.start && now <= r.end) return "active"; // 利用中
-  if (now > r.end && now <= endPlus2h) return "finished"; // 終了直後
-  return "expired"; // 終了から2時間以上
+type ApiReservation = {
+  id: string;
+  user: string;
+  car: string;
+  start_time: string;
+  end_time: string;
+  created_at: string;
 };
 
-const getBgClass = (status: ReservationStatus) => {
-  switch (status) {
-    case "active":
-      return "bg-blue-100 border-blue-400";
-    case "finished":
-      return "bg-gray-200 text-gray-500";
-    default:
-      return "bg-white";
+const toReservation = (r: ApiReservation): Reservation => ({
+  id: r.id,
+  user: r.user,
+  car: r.car,
+  start: new Date(r.start_time),
+  end: new Date(r.end_time),
+  createdAt: new Date(r.created_at),
+});
+
+/** APIエラー時はサーバーのメッセージを取り出して例外にする */
+const apiFetch = async (input: string, init?: RequestInit) => {
+  const res = await fetch(input, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      typeof data?.error === "string" ? data.error : "通信に失敗しました"
+    );
   }
+  return data;
 };
 
-const newId = () => {
-  const c = (globalThis as any)?.crypto;
-  if (c?.randomUUID) return c.randomUUID();
-  return Math.random().toString(36).slice(2);
-};
+
+
 
 export default function ReservationSystem() {
-  const STORAGE_KEY = "hasegawa-times-reservations-v1";
-
   /* ================= ログイン ================= */
   const [currentUser, setCurrentUser] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const users: Record<string, string> = {
-    けいた: "keita225",
-    たいしゅう: "h0817",
-    とうや: "toya03",
+  // パスワードの照合はサーバー側（/api/login）で行う。ここには名前だけ置く
+  const userNames = ["けいた", "たいしゅう", "とうや"];
+
+  const handleLogin = async () => {
+    if (!currentUser || !password)
+      return alert("ユーザーとパスワードを入力してください");
+    try {
+      const data = await apiFetch("/api/login", {
+        method: "POST",
+        body: JSON.stringify({ name: currentUser, password }),
+      });
+      setCurrentUser(data.user);
+      setIsLoggedIn(true);
+      setPassword("");
+      setShowPassword(false);
+    } catch (e) {
+      setIsLoggedIn(false);
+      alert(e instanceof Error ? e.message : "ログインに失敗しました");
+    }
   };
 
-  const handleLogin = () => {
-    setIsLoggedIn(false);
-    if (!currentUser || !password) return alert("ユーザーとパスワードを入力してください");
-    if (!(currentUser in users)) return alert("存在しないユーザーです");
-    if (users[currentUser] !== password) return alert("パスワードが違います");
-    setIsLoggedIn(true);
-  };
-
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await apiFetch("/api/session", { method: "DELETE" });
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "ログアウトに失敗しました");
+      return;
+    }
     setIsLoggedIn(false);
     setCurrentUser("");
     setPassword("");
     setShowPassword(false);
   };
 
+  // ユーザー変更で自動ログアウト（既存挙動）
+  const handleUserChange = async (value: string) => {
+    setCurrentUser(value);
+    setPassword("");
+    setShowPassword(false);
+    if (isLoggedIn) {
+      setIsLoggedIn(false);
+      try {
+        await apiFetch("/api/session", { method: "DELETE" });
+      } catch {
+        // セッション削除に失敗しても画面上は未ログインにする
+      }
+    }
+  };
+
   /* ================= 予約 ================= */
   const cars = ["HONDA オデッセイ RC1","BMW 320i ツーリング (E91)"];
   const [selectedCar, setSelectedCar] = useState(cars[0]);
 
-  const [dateRange, setDateRange] = useState<any>({});
+  const [dateRange, setDateRange] = useState<{ from: Date | undefined; to?: Date }>({ from: undefined });
   const [borrowTime, setBorrowTime] = useState("10:00");
   const [returnTime, setReturnTime] = useState("12:00");
 
   const [reservations, setReservations] = useState<Reservation[]>([]);
-  type SortMode = "start" | "created";
-  const [sortMode, setSortMode] = useState<SortMode>("start");
   const [now, setNow] = useState(new Date());
   const [returningId, setReturningId] = useState<string | null>(null);
 
@@ -105,57 +135,38 @@ useEffect(() => {
 }, []);
 
 
-  useEffect(() => {
-  const fetchReservations = async () => {
-    const { data, error } = await supabase
-      .from("reservation")
-      .select("*");
-
-    if (error) {
-      console.error(error);
-      return;
-    }
-
+    const fetchReservations = async () => {
+    const data = await apiFetch("/api/reservations");
     setReservations(
-      data.map((r) => ({
-        id: r.id,
-        user: r.user,
-        car: r.car,
-        start: new Date(r.start_time),
-        end: new Date(r.end_time),
-        createdAt: new Date(r.created_at),
-      }))
+      (data.reservations as ApiReservation[]).map(toReservation)
     );
   };
 
-  fetchReservations();
-}, []);
-
-  // 起動時に localStorage から予約を復元
   useEffect(() => {
+    // 旧localStorageキャッシュはDBと食い違う原因になるため削除する
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as any[];
-      const restored: Reservation[] = parsed.map((r) => ({
-        ...r,
-        start: new Date(r.start),
-        end: new Date(r.end),
-      }));
-      setReservations(restored);
-    } catch (e) {
-      console.error("failed to load reservations", e);
+      localStorage.removeItem("hasegawa-times-reservations-v1");
+    } catch {
+      // 無視
     }
+    fetchReservations().catch((e) => {
+      console.error(e);
+      alert(
+        e instanceof Error ? e.message : "予約一覧の取得に失敗しました"
+      );
+    });
+    // セッションCookieがあればログイン状態を復元する
+    apiFetch("/api/session")
+      .then((data) => {
+        if (data.user) {
+          setCurrentUser(data.user);
+          setIsLoggedIn(true);
+        }
+      })
+      .catch(() => {
+        // 未ログインのまま
+      });
   }, []);
-
-  // 予約が変わるたびに localStorage に保存
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(reservations));
-    } catch (e) {
-      console.error("failed to save reservations", e);
-    }
-  }, [reservations]);
 
  const filteredReservations = useMemo(
   () => reservations.filter((r) => r.car === selectedCar),
@@ -183,7 +194,7 @@ const sortedReservations = useMemo(() => {
   return a.start.getTime() - b.start.getTime();
 });
 
-}, [filteredReservations, now, sortMode]);
+}, [filteredReservations, now]);
 
 
 
@@ -235,36 +246,19 @@ const getDayStatus = (date: Date) => {
       return alert("その車種はすでに予約があります");
     }
 
-   const { error } = await supabase.from("reservation").insert([
-  {
-    user: currentUser,
-    car: selectedCar,
-    start_time: start.toISOString(),
-    end_time: end.toISOString(),
-  },
-]);
-
-if (error) {
-  alert("予約の保存に失敗しました");
-  return;
-}
-
-// 再読み込み
-const { data } = await supabase.from("reservation").select("*");
-
-if (data) {
-  setReservations(
-    data.map((r) => ({
-      id: r.id,
-      user: r.user,
-      car: r.car,
-      start: new Date(r.start_time),
-      end: new Date(r.end_time),
-      createdAt: new Date(r.created_at),
-    }))
-  );
-}
-
+    try {
+      await apiFetch("/api/reservations", {
+        method: "POST",
+        body: JSON.stringify({
+          car: selectedCar,
+          start_time: start.toISOString(),
+          end_time: end.toISOString(),
+        }),
+      });
+      await fetchReservations();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "予約の保存に失敗しました");
+    }
   };
 
   /* ================= 簡易テスト（開発時のみ） ================= */
@@ -313,14 +307,11 @@ if (data) {
             <select
               value={currentUser}
               onChange={(e) => {
-                setCurrentUser(e.target.value);
-                setIsLoggedIn(false);
-                setPassword("");
-                setShowPassword(false);
+                void handleUserChange(e.target.value);
               }}
             >
               <option value="">ユーザー選択</option>
-              {Object.keys(users).map((u) => (
+              {userNames.map((u) => (
                 <option key={u} value={u}>
                   {u}
                 </option>
@@ -370,7 +361,7 @@ if (data) {
             mode="range"
             selected={dateRange}
             onSelect={(range) => {
-              setDateRange(range ?? {});
+              setDateRange(range ?? { from: undefined });
             }}
             disabled={(date) => {
               const todayStart = new Date();
@@ -482,10 +473,21 @@ if (data) {
             <Button
               variant="destructive"
               onClick={async () => {
-                await supabase.from("reservation").delete().eq("id", r.id);
-                setReservations((prev) =>
-                  prev.filter((x) => x.id !== r.id)
-                );
+                try {
+                  await apiFetch(`/api/reservations/${r.id}`, {
+                    method: "DELETE",
+                  });
+                  setReservations((prev) =>
+                    prev.filter((x) => x.id !== r.id)
+                  );
+                } catch (e) {
+                  alert(
+                    e instanceof Error
+                      ? e.message
+                      : "キャンセルに失敗しました"
+                  );
+                  fetchReservations().catch(() => {});
+                }
               }}
             >
               キャンセル
@@ -510,31 +512,26 @@ if (data) {
 
 
   onClick={async () => {
-    // ① 押した瞬間にグレー固定
+    // 押した瞬間にグレー固定（返却中表示）
     setReturningId(r.id);
-
-    const nowDate = new Date();
-    setNow(nowDate);               // ← 追加（これで即「利用中判定」が切り替わる）
-    const nowIso = nowDate.toISOString();
-
-    // ② 画面を即更新
-    setReservations(prev =>
-      prev.map(x =>
-        x.id === r.id ? { ...x, end: nowDate } : x
-      )
-    );
-
-    // ③ DB 更新
-    await supabase
-      .from("reservation")
-      .update({ end_time: nowIso })
-      .eq("id", r.id);
-       // ④ 1.5秒後に返却中解除（←ここが肝）
+    try {
+      const data = await apiFetch(`/api/reservations/${r.id}`, {
+        method: "PATCH",
+      });
+      const updated = toReservation(data.reservation as ApiReservation);
+      setNow(new Date());
+      setReservations((prev) =>
+        prev.map((x) => (x.id === r.id ? updated : x))
+      );
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "返却処理に失敗しました");
+      fetchReservations().catch(() => {});
+    } finally {
       setTimeout(() => {
         setReturningId(null);
       }, 1000);
-
-      }}
+    }
+  }}
 >
   {returningId === r.id ? "返却中..." : "返却"}
 </Button>
