@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import {
   getDayStatus,
   paidBreakdownByMember,
+  settlementRecordText,
+  settlementSummary,
   settlementTransfers,
   sharePerTarget,
   splitBalances,
@@ -62,6 +64,61 @@ assert.deepEqual(paidBreakdownByMember(chartExpenses), {
   // とうやは車180,000（3人対象）＋ドライバー6,000（個人向け）
   とうや: { threeWay: 180000, personal: 6000, total: 186000 },
 });
+
+/* ---- 精算サマリー（実データ3件で検算） ---- */
+// 車180,000（とうや・3人対象）、ドライバー6,000（とうや・たいしゅう/とうや）、
+// アイアン180,000（たいしゅう・けいた/たいしゅう）
+const realExpenses = [
+  { memo: "車", payer: "とうや", amount: 180000, targets: ["けいた", "たいしゅう", "とうや"] },
+  { memo: "ドライバー", payer: "とうや", amount: 6000, targets: ["たいしゅう", "とうや"] },
+  { memo: "アイアン", payer: "たいしゅう", amount: 180000, targets: ["けいた", "たいしゅう"] },
+];
+const summary = settlementSummary(realExpenses);
+assert.equal(summary.count, 3);
+assert.equal(summary.total, 366000);
+assert.equal(summary.threeWayTotal, 180000);
+assert.equal(summary.threeWayPerPerson, 60000);
+assert.equal(summary.personalTotal, 186000);
+assert.deepEqual(summary.members, [
+  { member: "けいた", paid: 0, owed: 150000, balance: -150000 },
+  { member: "たいしゅう", paid: 180000, owed: 153000, balance: 27000 },
+  { member: "とうや", paid: 186000, owed: 63000, balance: 123000 },
+]);
+assert.deepEqual(summary.balances, splitBalances(realExpenses));
+assert.deepEqual(summary.transfers, [
+  { from: "けいた", to: "たいしゅう", amount: 27000 },
+  { from: "けいた", to: "とうや", amount: 123000 },
+]);
+
+// 端数: 3人対象10,000円 → 1人3,333円、負担は払った人が端数込み
+const remainderSummary = settlementSummary([
+  { payer: "たいしゅう", amount: 10000, targets: ["けいた", "たいしゅう", "とうや"] },
+]);
+assert.equal(remainderSummary.threeWayPerPerson, 3333);
+assert.deepEqual(
+  remainderSummary.members.map((m) => m.owed),
+  [3333, 3334, 3333]
+);
+
+// 空でも壊れない
+assert.deepEqual(settlementSummary([]).transfers, []);
+assert.equal(settlementSummary([]).total, 0);
+
+/* ---- 精算記録テキスト ---- */
+assert.equal(
+  settlementRecordText(realExpenses, "2026/12/28 20:10"),
+  [
+    "【長谷川Times 精算記録】2026/12/28 20:10",
+    "合計 366,000円（3件）",
+    "3人対象 180,000円 → 1人 60,000円",
+    "個人向け 186,000円",
+    "・けいた 払った0円／負担150,000円／−150,000円",
+    "・たいしゅう 払った180,000円／負担153,000円／+27,000円",
+    "・とうや 払った186,000円／負担63,000円／+123,000円",
+    "送金: けいた→たいしゅう 27,000円、けいた→とうや 123,000円",
+    "明細: 車180,000円（とうや）／ドライバー6,000円（とうや）／アイアン180,000円（たいしゅう）",
+  ].join("\n")
+);
 
 /* ---- 満車判定 ---- */
 const day = new Date(2026, 11, 30);

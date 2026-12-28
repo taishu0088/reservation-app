@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   MEMBERS,
   paidBreakdownByMember,
+  settlementSummary,
   settlementTransfers,
   sharePerTarget,
   splitBalances,
@@ -12,6 +13,10 @@ import ConfirmSheet, {
   type ConfirmRequest,
 } from "@/app/components/ConfirmSheet";
 import { Donut } from "@/app/components/DonutChart";
+import {
+  SettlementShareButtons,
+  SettlementSummaryView,
+} from "@/app/components/SettlementRecord";
 
 /** 丸グラフの色（全グラフ共通） */
 const THREE_WAY_COLOR = "#f5c400";
@@ -305,25 +310,39 @@ export default function SplitExpenses({
     }
   };
 
-  const transferTextFor = (list: SplitExpense[]) => {
-    const listTransfers = settlementTransfers(splitBalances(list));
-    return listTransfers.length > 0
-      ? listTransfers
-          .map((t) => `${t.from} → ${t.to} ${yen(t.amount)}`)
-          .join("\n")
-      : "送金は不要です";
+  const signedYen = (amount: number) =>
+    amount > 0 ? `+${yen(amount)}` : amount < 0 ? `−${yen(-amount)}` : yen(0);
+
+  /** 精算確認シート用のサマリー文（件数・合計・1人あたり・メンバー別・送金案） */
+  const settleSummaryText = (list: SplitExpense[]) => {
+    const summary = settlementSummary(list);
+    return [
+      `${summary.count}件・合計${yen(summary.total)}`,
+      `3人対象 ${yen(summary.threeWayTotal)} → 1人 ${yen(summary.threeWayPerPerson)}`,
+      `個人向け ${yen(summary.personalTotal)}`,
+      "",
+      ...summary.members.map(
+        (m) =>
+          `${m.member} 払った${yen(m.paid)}／負担${yen(m.owed)}／${signedYen(m.balance)}`
+      ),
+      "",
+      summary.transfers.length > 0
+        ? summary.transfers
+            .map((t) => `${t.from} → ${t.to} ${yen(t.amount)}`)
+            .join("\n")
+        : "送金は不要です",
+    ].join("\n");
   };
 
   /** ids が空なら全部精算、あれば選択した分だけ精算 */
   const requestSettle = (list: SplitExpense[]) => {
     if (busy || list.length === 0 || !isLoggedIn) return;
-    const total = list.reduce((sum, e) => sum + e.amount, 0);
     const isAll = list.length === unsettled.length;
     setConfirmRequest({
       title: isAll
         ? "全部精算済みにしますか？"
         : "選択した分を精算済みにしますか？",
-      message: `${list.length}件・合計${yen(total)}\n\n${transferTextFor(list)}`,
+      message: settleSummaryText(list),
       confirmLabel: "精算済みにする",
       onConfirm: () => doSettle(isAll ? [] : list.map((e) => e.id)),
     });
@@ -729,16 +748,61 @@ export default function SplitExpenses({
           </p>
         ) : (
           settledGroups.map(([settledAt, list]) => (
-            <div key={settledAt} className="mt-4 first:mt-0">
+            <div
+              key={settledAt}
+              className="mt-4 rounded-xl border border-gray-200 p-3 first:mt-0"
+            >
               <p className="rounded-lg bg-gray-100 px-3 py-2 text-[13px] font-black text-black">
                 {formatSettledAt(settledAt)} 精算・{list.length}件・合計
                 {yen(list.reduce((sum, e) => sum + e.amount, 0))}
               </p>
+              <div className="mt-3">
+                <SettlementSummaryView expenses={list} />
+              </div>
+              <div className="mt-3">
+                <SettlementShareButtons
+                  expenses={list}
+                  dateLabel={formatSettledAt(settledAt)}
+                  title="精算記録"
+                  onNotice={setNotice}
+                />
+              </div>
+              <p className="mt-3 text-xs font-bold text-gray-500">明細</p>
               <div>{list.map(renderExpense)}</div>
             </div>
           ))
         )}
       </section>
+
+      {view === "unsettled" && unsettled.length > 0 && (
+        <section className="rounded-2xl border border-gray-200 bg-white p-4">
+          <h2 className="text-sm font-black text-black">
+            今の精算案を共有
+            <span className="ml-2 text-xs font-bold text-gray-500">
+              {selectedExpenses.length > 0
+                ? `選択した${selectedExpenses.length}件`
+                : `未精算全部${unsettled.length}件`}
+            </span>
+          </h2>
+          <div className="mt-3">
+            <SettlementSummaryView
+              expenses={
+                selectedExpenses.length > 0 ? selectedExpenses : unsettled
+              }
+            />
+          </div>
+          <div className="mt-3">
+            <SettlementShareButtons
+              expenses={
+                selectedExpenses.length > 0 ? selectedExpenses : unsettled
+              }
+              dateLabel={formatSettledAt(new Date().toISOString())}
+              title="精算案"
+              onNotice={setNotice}
+            />
+          </div>
+        </section>
+      )}
 
       {view === "unsettled" && (
         <>

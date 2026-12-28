@@ -88,6 +88,123 @@ export const paidBreakdownByMember = (
   return breakdown;
 };
 
+export type MemberSettlement = {
+  member: Member;
+  /** 払った合計 */
+  paid: number;
+  /** 負担額（端数は払った人負担、splitBalances と一致） */
+  owed: number;
+  /** 収支（払った − 負担。プラス＝受け取る、マイナス＝払う） */
+  balance: number;
+};
+
+export type SettlementSummary = {
+  count: number;
+  total: number;
+  /** 対象が3人全員の立て替えの合計 */
+  threeWayTotal: number;
+  /** 3人対象分の1人あたり（切り捨て） */
+  threeWayPerPerson: number;
+  /** 対象が2人以下の立て替えの合計 */
+  personalTotal: number;
+  members: MemberSettlement[];
+  balances: Record<Member, number>;
+  transfers: Transfer[];
+};
+
+/**
+ * 精算サマリー。対象の立て替え集合について、合計・3人対象の1人あたり・
+ * メンバーごとの払った／負担／収支・送金案をまとめて計算する。
+ * 負担額の端数ルールは splitBalances と同じ（端数は払った人負担）。
+ */
+export const settlementSummary = (
+  expenses: SplitExpenseLike[]
+): SettlementSummary => {
+  const paid: Record<Member, number> = { けいた: 0, たいしゅう: 0, とうや: 0 };
+  const owed: Record<Member, number> = { けいた: 0, たいしゅう: 0, とうや: 0 };
+  let count = 0;
+  let total = 0;
+  let threeWayTotal = 0;
+  let personalTotal = 0;
+  for (const expense of expenses) {
+    if (!isMember(expense.payer)) continue;
+    const targets = expense.targets.filter(isMember);
+    if (targets.length === 0) continue;
+    count += 1;
+    total += expense.amount;
+    if (targets.length === MEMBERS.length) {
+      threeWayTotal += expense.amount;
+    } else {
+      personalTotal += expense.amount;
+    }
+    paid[expense.payer] += expense.amount;
+    const share = sharePerTarget(expense.amount, targets.length);
+    let owedByOthers = 0;
+    for (const target of targets) {
+      if (target === expense.payer) continue;
+      owed[target] += share;
+      owedByOthers += share;
+    }
+    // 払った人自身の負担（端数込み）
+    owed[expense.payer] += expense.amount - owedByOthers;
+  }
+  const balances = Object.fromEntries(
+    MEMBERS.map((member) => [member, paid[member] - owed[member]])
+  ) as Record<Member, number>;
+  return {
+    count,
+    total,
+    threeWayTotal,
+    threeWayPerPerson: sharePerTarget(threeWayTotal, MEMBERS.length),
+    personalTotal,
+    members: MEMBERS.map((member) => ({
+      member,
+      paid: paid[member],
+      owed: owed[member],
+      balance: balances[member],
+    })),
+    balances,
+    transfers: settlementTransfers(balances),
+  };
+};
+
+const yenText = (amount: number) => `${amount.toLocaleString("ja-JP")}円`;
+const signedYenText = (amount: number) =>
+  amount > 0 ? `+${yenText(amount)}` : amount < 0 ? `−${yenText(-amount)}` : yenText(0);
+
+export type SettlementRecordExpense = SplitExpenseLike & { memo?: string };
+
+/**
+ * 精算記録のテキスト（コピー／LINE共有用）。
+ * dateLabel は「2026/12/28 20:10」のような表示用文字列を渡す。
+ */
+export const settlementRecordText = (
+  expenses: SettlementRecordExpense[],
+  dateLabel: string,
+  title = "精算記録"
+): string => {
+  const summary = settlementSummary(expenses);
+  const lines = [
+    `【長谷川Times ${title}】${dateLabel}`,
+    `合計 ${yenText(summary.total)}（${summary.count}件）`,
+    `3人対象 ${yenText(summary.threeWayTotal)} → 1人 ${yenText(summary.threeWayPerPerson)}`,
+    `個人向け ${yenText(summary.personalTotal)}`,
+    ...summary.members.map(
+      (m) =>
+        `・${m.member} 払った${yenText(m.paid)}／負担${yenText(m.owed)}／${signedYenText(m.balance)}`
+    ),
+    summary.transfers.length > 0
+      ? `送金: ${summary.transfers
+          .map((t) => `${t.from}→${t.to} ${yenText(t.amount)}`)
+          .join("、")}`
+      : "送金: 不要",
+    `明細: ${expenses
+      .map((e) => `${e.memo || "（備考なし）"}${yenText(e.amount)}（${e.payer}）`)
+      .join("／")}`,
+  ];
+  return lines.join("\n");
+};
+
 export type Transfer = { from: Member; to: Member; amount: number };
 
 /** 収支から、最小手数の送金案を作る（3人なら最大2件）。 */

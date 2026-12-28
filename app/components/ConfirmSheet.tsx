@@ -30,7 +30,7 @@ export default function ConfirmSheet({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[560px] rounded-t-3xl bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-xl"
+        className="max-h-[88dvh] w-full max-w-[560px] overflow-y-auto rounded-t-3xl bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-gray-300" />
