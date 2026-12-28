@@ -8,6 +8,8 @@ import React from "react";
 export type ConfirmRequest = {
   title: string;
   message?: string;
+  /** メッセージとボタンの間に差し込む追加UI（精算時のシェアボタン等） */
+  extra?: React.ReactNode;
   confirmLabel: string;
   danger?: boolean;
   onConfirm: () => void | Promise<void>;
@@ -40,6 +42,7 @@ export default function ConfirmSheet({
             {request.message}
           </p>
         )}
+        {request.extra && <div className="mt-4">{request.extra}</div>}
         <div className="mt-5 grid grid-cols-2 gap-2">
           <button
             type="button"

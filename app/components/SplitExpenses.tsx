@@ -89,6 +89,29 @@ const inputClass =
   "block w-full min-w-0 max-w-full min-h-12 rounded-xl border border-gray-300 bg-white px-3 text-base text-black focus:outline-none focus:ring-2 focus:ring-black";
 const labelClass = "mb-1 block text-xs font-bold text-gray-500";
 
+/** 精算確認シート内のシェアボタン（コピー成功表示もシート内に出す） */
+function SettleShareInSheet({ expenses }: { expenses: SplitExpense[] }) {
+  const [sheetNotice, setSheetNotice] = useState("");
+  return (
+    <div>
+      <p className="mb-2 text-xs font-bold text-gray-500">
+        この精算記録をシェア
+      </p>
+      <SettlementShareButtons
+        expenses={expenses}
+        dateLabel={formatSettledAt(new Date().toISOString())}
+        title="精算案"
+        onNotice={setSheetNotice}
+      />
+      {sheetNotice && (
+        <p className="mt-2 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm font-bold text-black">
+          {sheetNotice}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function SplitExpenses({
   currentUser,
   isLoggedIn,
@@ -343,6 +366,7 @@ export default function SplitExpenses({
         ? "全部精算済みにしますか？"
         : "選択した分を精算済みにしますか？",
       message: settleSummaryText(list),
+      extra: <SettleShareInSheet expenses={list} />,
       confirmLabel: "精算済みにする",
       onConfirm: () => doSettle(isAll ? [] : list.map((e) => e.id)),
     });
