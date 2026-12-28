@@ -2,11 +2,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   MEMBERS,
+  paidBreakdownByMember,
   settlementTransfers,
   sharePerTarget,
   splitBalances,
   type Member,
 } from "@/lib/domain";
+import ConfirmSheet, {
+  type ConfirmRequest,
+} from "@/app/components/ConfirmSheet";
+import { Donut } from "@/app/components/DonutChart";
+
+/** 丸グラフの色（全グラフ共通） */
+const THREE_WAY_COLOR = "#f5c400";
+const PERSONAL_COLOR = "#7d8aa0";
 
 type SplitExpense = {
   id: string;
@@ -55,6 +64,7 @@ const formatDate = (value: string) => {
 
 const formatSettledAt = (value: string) =>
   new Intl.DateTimeFormat("ja-JP", {
+    year: "numeric",
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
@@ -89,6 +99,9 @@ export default function SplitExpenses({
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmRequest, setConfirmRequest] =
+    useState<ConfirmRequest | null>(null);
   const [form, setForm] = useState<FormState>({
     payer: (MEMBERS as readonly string[]).includes(currentUser)
       ? (currentUser as Member)
@@ -137,19 +150,42 @@ export default function SplitExpenses({
     [expenses]
   );
   const unsettledTotal = unsettled.reduce((sum, e) => sum + e.amount, 0);
-  const paidByMember = useMemo(() => {
-    const paid: Record<Member, number> = { けいた: 0, たいしゅう: 0, とうや: 0 };
-    for (const e of unsettled) {
-      if ((MEMBERS as readonly string[]).includes(e.payer)) {
-        paid[e.payer as Member] += e.amount;
-      }
-    }
-    return paid;
-  }, [unsettled]);
   const transfers = useMemo(
     () => settlementTransfers(splitBalances(unsettled)),
     [unsettled]
   );
+
+  /* 丸グラフ: 名前ごとに1つ、3人対象／個人向けの2分割 */
+  const paidBreakdown = useMemo(
+    () => paidBreakdownByMember(unsettled),
+    [unsettled]
+  );
+
+  /* 選択して精算（未精算の行だけ選択できる） */
+  const selectedExpenses = useMemo(
+    () => unsettled.filter((e) => selectedIds.includes(e.id)),
+    [unsettled, selectedIds]
+  );
+  const selectedTotal = selectedExpenses.reduce(
+    (sum, e) => sum + e.amount,
+    0
+  );
+  const toggleSelected = (id: string) =>
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+
+  /* 精算履歴: 精算した日時ごとにグループ化（新しい順） */
+  const settledGroups = useMemo(() => {
+    const groups = new Map<string, SplitExpense[]>();
+    for (const expense of settled) {
+      if (!expense.settled_at) continue;
+      const list = groups.get(expense.settled_at) ?? [];
+      list.push(expense);
+      groups.set(expense.settled_at, list);
+    }
+    return [...groups.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
+  }, [settled]);
 
   const amountNumber = Number(form.amount.replace(/[^0-9]/g, ""));
   const perPerson =
@@ -240,18 +276,27 @@ export default function SplitExpenses({
     }
   };
 
-  const handleDelete = async (expense: SplitExpense) => {
+  const handleDelete = (expense: SplitExpense) => {
     if (busy) return;
     const label = expense.memo || "この立て替え";
-    if (!window.confirm(`「${label}」${yen(expense.amount)}を削除しますか？`)) {
-      return;
-    }
+    setConfirmRequest({
+      title: "この立て替えを削除しますか？",
+      message: `「${label}」${yen(expense.amount)}（${expense.payer}が支払い）`,
+      confirmLabel: "削除する",
+      danger: true,
+      onConfirm: () => doDelete(expense),
+    });
+  };
+
+  const doDelete = async (expense: SplitExpense) => {
+    if (busy) return;
     setBusy(true);
     try {
       await apiFetch(`/api/split-expenses/${expense.id}`, {
         method: "DELETE",
       });
       setNotice("立て替えを削除しました");
+      setSelectedIds((prev) => prev.filter((id) => id !== expense.id));
       await fetchExpenses(true);
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "削除に失敗しました");
@@ -260,25 +305,42 @@ export default function SplitExpenses({
     }
   };
 
-  const handleSettle = async () => {
-    if (busy || unsettled.length === 0 || !isLoggedIn) return;
-    const transferText =
-      transfers.length > 0
-        ? transfers
-            .map((t) => `${t.from} → ${t.to} ${yen(t.amount)}`)
-            .join("\n")
-        : "送金は不要です";
-    if (
-      !window.confirm(
-        `未精算 ${unsettled.length}件・合計${yen(unsettledTotal)}を精算済みにしますか？\n\n${transferText}`
-      )
-    ) {
-      return;
-    }
+  const transferTextFor = (list: SplitExpense[]) => {
+    const listTransfers = settlementTransfers(splitBalances(list));
+    return listTransfers.length > 0
+      ? listTransfers
+          .map((t) => `${t.from} → ${t.to} ${yen(t.amount)}`)
+          .join("\n")
+      : "送金は不要です";
+  };
+
+  /** ids が空なら全部精算、あれば選択した分だけ精算 */
+  const requestSettle = (list: SplitExpense[]) => {
+    if (busy || list.length === 0 || !isLoggedIn) return;
+    const total = list.reduce((sum, e) => sum + e.amount, 0);
+    const isAll = list.length === unsettled.length;
+    setConfirmRequest({
+      title: isAll
+        ? "全部精算済みにしますか？"
+        : "選択した分を精算済みにしますか？",
+      message: `${list.length}件・合計${yen(total)}\n\n${transferTextFor(list)}`,
+      confirmLabel: "精算済みにする",
+      onConfirm: () => doSettle(isAll ? [] : list.map((e) => e.id)),
+    });
+  };
+
+  const doSettle = async (ids: string[]) => {
+    if (busy || !isLoggedIn) return;
     setBusy(true);
     try {
-      await apiFetch("/api/split-expenses/settle", { method: "POST" });
-      setNotice("精算済みにしました。次はゼロから始まります");
+      const data = await apiFetch("/api/split-expenses/settle", {
+        method: "POST",
+        body: JSON.stringify(ids.length > 0 ? { ids } : {}),
+      });
+      setNotice(
+        `${data.settledCount}件を精算済みにしました。精算済みタブで履歴が見られます`
+      );
+      setSelectedIds([]);
       await fetchExpenses(true);
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "精算に失敗しました");
@@ -291,13 +353,31 @@ export default function SplitExpenses({
     const share = sharePerTarget(expense.amount, expense.targets.length);
     const canEdit =
       isLoggedIn && !expense.settled_at && expense.payer === currentUser;
+    const selectable = !expense.settled_at;
+    const selected = selectedIds.includes(expense.id);
     return (
       <div
         key={expense.id}
         className="border-t border-gray-200 py-3 first:border-t-0 first:pt-0"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+        <div className="flex items-start gap-2.5">
+          {selectable && (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={selected}
+              aria-label={`${expense.memo || "立て替え"}を精算対象に選択`}
+              onClick={() => toggleSelected(expense.id)}
+              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 text-sm font-black ${
+                selected
+                  ? "border-black bg-black text-white"
+                  : "border-gray-300 bg-white text-transparent"
+              }`}
+            >
+              ✓
+            </button>
+          )}
+          <div className="min-w-0 flex-1">
             <p className="truncate font-bold text-black">
               {expense.memo || "（備考なし）"}
             </p>
@@ -305,15 +385,14 @@ export default function SplitExpenses({
               {formatDate(expense.expense_date)}・{expense.payer}が支払い
               <br />
               対象：{expense.targets.join("・")}（1人{yen(share)}）
-              {expense.settled_at
-                ? `・${formatSettledAt(expense.settled_at)} 精算済み`
-                : ""}
             </p>
           </div>
-          <p className="shrink-0 font-black text-black">{yen(expense.amount)}</p>
+          <p className="shrink-0 whitespace-nowrap font-black text-black">
+            {yen(expense.amount)}
+          </p>
         </div>
         {canEdit && (
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2 flex gap-2 pl-[38px]">
             <button
               type="button"
               disabled={busy}
@@ -382,19 +461,62 @@ export default function SplitExpenses({
         </div>
       </section>
 
-      <div className="grid grid-cols-3 gap-2 text-center">
-        {MEMBERS.map((member) => (
-          <div
-            key={member}
-            className="rounded-xl border border-gray-200 bg-white px-1 py-2.5"
-          >
-            <p className="text-[11px] text-gray-500">{member}が払った</p>
-            <p className="mt-0.5 text-sm font-black text-black">
-              {yen(paidByMember[member])}
-            </p>
-          </div>
-        ))}
-      </div>
+      {/* 丸グラフ: 名前ごとに1つ（3人対象=黄色／個人向け=青グレー） */}
+      <section className="rounded-2xl border border-gray-200 bg-white p-4">
+        <h2 className="text-sm font-black text-black">誰がいくら払ってるか</h2>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {MEMBERS.map((member) => {
+            const breakdown = paidBreakdown[member];
+            return (
+              <div
+                key={member}
+                className="flex min-w-0 flex-col items-center rounded-xl border border-gray-200 bg-white px-1.5 py-3"
+              >
+                <Donut
+                  size={92}
+                  centerName={member}
+                  segments={[
+                    {
+                      label: "3人対象",
+                      color: THREE_WAY_COLOR,
+                      amount: breakdown.threeWay,
+                    },
+                    {
+                      label: "個人向け",
+                      color: PERSONAL_COLOR,
+                      amount: breakdown.personal,
+                    },
+                  ]}
+                />
+                <div className="mt-2.5 grid w-full gap-1.5 text-[11px]">
+                  <div className="whitespace-nowrap">
+                    <span
+                      className="mr-1 inline-block h-2.5 w-2.5 rounded-full align-[-1px]"
+                      style={{ backgroundColor: THREE_WAY_COLOR }}
+                    />
+                    <span className="font-bold text-black">3人対象</span>
+                    <br />
+                    <span className="pl-3.5 font-black text-black">
+                      {yen(breakdown.threeWay)}
+                    </span>
+                  </div>
+                  <div className="whitespace-nowrap">
+                    <span
+                      className="mr-1 inline-block h-2.5 w-2.5 rounded-full align-[-1px]"
+                      style={{ backgroundColor: PERSONAL_COLOR }}
+                    />
+                    <span className="font-bold text-black">個人向け</span>
+                    <br />
+                    <span className="pl-3.5 font-black text-black">
+                      {yen(breakdown.personal)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       <button
         type="button"
@@ -574,30 +696,76 @@ export default function SplitExpenses({
           unsettled.length === 0 ? (
             <p className="py-2 text-sm text-gray-500">立て替えはありません</p>
           ) : (
-            unsettled.map(renderExpense)
+            <>
+              <div className="mb-1 flex items-center justify-between">
+                <p className="text-xs text-gray-500">
+                  チェックした分だけ精算できます
+                </p>
+                <div className="flex shrink-0 gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedIds(unsettled.map((e) => e.id))
+                    }
+                    className="min-h-9 whitespace-nowrap rounded-full border border-gray-300 bg-white px-2.5 text-xs font-bold text-black"
+                  >
+                    全て選択
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds([])}
+                    className="min-h-9 whitespace-nowrap rounded-full border border-gray-300 bg-white px-2.5 text-xs font-bold text-black"
+                  >
+                    選択解除
+                  </button>
+                </div>
+              </div>
+              {unsettled.map(renderExpense)}
+            </>
           )
         ) : settled.length === 0 ? (
           <p className="py-2 text-sm text-gray-500">
             精算済みの履歴はありません
           </p>
         ) : (
-          settled.map(renderExpense)
+          settledGroups.map(([settledAt, list]) => (
+            <div key={settledAt} className="mt-4 first:mt-0">
+              <p className="rounded-lg bg-gray-100 px-3 py-2 text-[13px] font-black text-black">
+                {formatSettledAt(settledAt)} 精算・{list.length}件・合計
+                {yen(list.reduce((sum, e) => sum + e.amount, 0))}
+              </p>
+              <div>{list.map(renderExpense)}</div>
+            </div>
+          ))
         )}
       </section>
 
       <button
         type="button"
-        disabled={busy || unsettled.length === 0 || !isLoggedIn}
-        onClick={() => void handleSettle()}
-        className="min-h-[52px] rounded-xl bg-black text-base font-black text-white disabled:opacity-40"
+        disabled={busy || selectedExpenses.length === 0 || !isLoggedIn}
+        onClick={() => requestSettle(selectedExpenses)}
+        className="min-h-[52px] rounded-xl bg-yellow-400 px-3 text-base font-black text-black disabled:opacity-40"
       >
-        精算する
+        選択した{selectedExpenses.length}件（合計{yen(selectedTotal)}
+        ）を精算済みにする
+      </button>
+      <button
+        type="button"
+        disabled={busy || unsettled.length === 0 || !isLoggedIn}
+        onClick={() => requestSettle(unsettled)}
+        className="min-h-[52px] rounded-xl bg-black px-3 text-base font-black text-white disabled:opacity-40"
+      >
+        全部精算する（{unsettled.length}件・合計{yen(unsettledTotal)}）
       </button>
       {!isLoggedIn && (
         <p className="text-center text-xs text-gray-500">
           追加と閲覧はログインなしでできます。編集・削除・精算はログインが必要です
         </p>
       )}
+      <ConfirmSheet
+        request={confirmRequest}
+        onClose={() => setConfirmRequest(null)}
+      />
     </div>
   );
 }

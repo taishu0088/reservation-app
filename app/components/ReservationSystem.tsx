@@ -9,6 +9,9 @@ import React, {
 import { Calendar } from "@/components/ui/calendar";
 import { getDayStatus, MEMBERS } from "@/lib/domain";
 import SplitExpenses from "@/app/components/SplitExpenses";
+import ConfirmSheet, {
+  type ConfirmRequest,
+} from "@/app/components/ConfirmSheet";
 
 /**
  * 長谷川Times
@@ -155,6 +158,8 @@ export default function ReservationSystem() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [lastBooked, setLastBooked] = useState<Reservation | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [confirmRequest, setConfirmRequest] =
+    useState<ConfirmRequest | null>(null);
   const [historyFilter, setHistoryFilter] = useState<"mine" | "all">("mine");
   const noticeRef = useRef<HTMLParagraphElement>(null);
 
@@ -345,15 +350,19 @@ export default function ReservationSystem() {
     }
   };
 
-  const handleCancel = async (reservation: Reservation) => {
+  const handleCancel = (reservation: Reservation) => {
     if (busyId) return;
-    if (
-      !window.confirm(
-        `${reservation.car}\n${formatRange(reservation.start, reservation.end)}\nこの予約をキャンセルしますか？`
-      )
-    ) {
-      return;
-    }
+    setConfirmRequest({
+      title: "この予約をキャンセルしますか？",
+      message: `${reservation.car}\n${formatRange(reservation.start, reservation.end)}`,
+      confirmLabel: "キャンセルする",
+      danger: true,
+      onConfirm: () => doCancel(reservation),
+    });
+  };
+
+  const doCancel = async (reservation: Reservation) => {
+    if (busyId) return;
     setBusyId(reservation.id);
     try {
       await apiFetch(`/api/reservations/${reservation.id}`, {
@@ -370,9 +379,18 @@ export default function ReservationSystem() {
     }
   };
 
-  const handleReturn = async (reservation: Reservation) => {
+  const handleReturn = (reservation: Reservation) => {
     if (busyId) return;
-    if (!window.confirm("車内を綺麗にしましたか？")) return;
+    setConfirmRequest({
+      title: "車内を綺麗にしましたか？",
+      message: "車内を綺麗にして返却してください。",
+      confirmLabel: "返却する",
+      onConfirm: () => doReturn(reservation),
+    });
+  };
+
+  const doReturn = async (reservation: Reservation) => {
+    if (busyId) return;
     setBusyId(reservation.id);
     try {
       const data = await apiFetch(`/api/reservations/${reservation.id}`, {
@@ -516,28 +534,28 @@ export default function ReservationSystem() {
     <div className="min-h-screen bg-gray-50 text-black">
       <div className="mx-auto grid w-full max-w-[560px] gap-3 px-4 pb-10 pt-5">
         {/* ヘッダー */}
-        <header className="flex items-center justify-between gap-2">
-          <h1 className="whitespace-nowrap text-[26px] font-black italic leading-none">
+        <header className="flex items-center justify-between gap-1.5">
+          <h1 className="shrink-0 whitespace-nowrap text-[22px] font-black italic leading-none">
             長谷川{" "}
             <span className="rounded-md bg-yellow-400 px-1.5 py-0.5">Times</span>
           </h1>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="min-h-10 rounded-full border border-black bg-white px-3.5 text-sm font-bold"
+              className="min-h-10 shrink-0 whitespace-nowrap rounded-full border border-black bg-white px-2.5 text-[13px] font-bold"
             >
               履歴
             </button>
             {isLoggedIn && (
               <>
-                <span className="min-h-10 rounded-full border border-gray-300 bg-white px-3 py-2 text-sm font-bold">
+                <span className="flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-full border border-gray-300 bg-white px-2 text-[13px] font-bold">
                   {currentUser}
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleLogout()}
-                  className="min-h-10 px-1 text-sm font-bold text-gray-500"
+                  className="min-h-10 shrink-0 whitespace-nowrap px-0.5 text-xs font-bold text-gray-500"
                 >
                   ログアウト
                 </button>
@@ -1021,6 +1039,10 @@ export default function ReservationSystem() {
           </div>
         </div>
       )}
+      <ConfirmSheet
+        request={confirmRequest}
+        onClose={() => setConfirmRequest(null)}
+      />
     </div>
   );
 }

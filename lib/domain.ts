@@ -55,6 +55,39 @@ export const splitBalances = (
   return balances;
 };
 
+export type PaidBreakdown = {
+  /** 対象が3人全員の立て替えで払った分 */
+  threeWay: number;
+  /** 対象が2人以下の立て替えで払った分 */
+  personal: number;
+  total: number;
+};
+
+/**
+ * 丸グラフ用: メンバーごとに、未精算で払った合計を
+ * 「3人対象」と「個人向け（対象2人以下）」に分けて集計する。
+ */
+export const paidBreakdownByMember = (
+  expenses: SplitExpenseLike[]
+): Record<Member, PaidBreakdown> => {
+  const breakdown = Object.fromEntries(
+    MEMBERS.map((member) => [member, { threeWay: 0, personal: 0, total: 0 }])
+  ) as Record<Member, PaidBreakdown>;
+  for (const expense of expenses) {
+    if (!isMember(expense.payer)) continue;
+    const targets = expense.targets.filter(isMember);
+    if (targets.length === 0) continue;
+    const entry = breakdown[expense.payer];
+    if (targets.length === MEMBERS.length) {
+      entry.threeWay += expense.amount;
+    } else {
+      entry.personal += expense.amount;
+    }
+    entry.total += expense.amount;
+  }
+  return breakdown;
+};
+
 export type Transfer = { from: Member; to: Member; amount: number };
 
 /** 収支から、最小手数の送金案を作る（3人なら最大2件）。 */

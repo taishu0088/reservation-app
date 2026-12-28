@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   getDayStatus,
+  paidBreakdownByMember,
   settlementTransfers,
   sharePerTarget,
   splitBalances,
@@ -46,6 +47,21 @@ assert.deepEqual(
   settlementTransfers({ けいた: 0, たいしゅう: 0, とうや: 0 }),
   []
 );
+
+/* ---- 丸グラフの集計 ---- */
+// 実データ相当: 車180,000（とうや・3人）、他180,000（たいしゅう・3人）、
+// ドライバー6,000（とうや・たいしゅうととうや）
+const chartExpenses = [
+  { payer: "とうや", amount: 180000, targets: ["けいた", "たいしゅう", "とうや"] },
+  { payer: "たいしゅう", amount: 180000, targets: ["けいた", "たいしゅう", "とうや"] },
+  { payer: "とうや", amount: 6000, targets: ["たいしゅう", "とうや"] },
+];
+assert.deepEqual(paidBreakdownByMember(chartExpenses), {
+  けいた: { threeWay: 0, personal: 0, total: 0 },
+  たいしゅう: { threeWay: 180000, personal: 0, total: 180000 },
+  // とうやは車180,000（3人対象）＋ドライバー6,000（個人向け）
+  とうや: { threeWay: 180000, personal: 6000, total: 186000 },
+});
 
 /* ---- 満車判定 ---- */
 const day = new Date(2026, 11, 30);
